@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {replay} from '../web/replay.js';
+const flat=[3000,3000,3000];
+const p=replay(flat),m=replay(flat,{rebalance:true});
+assert.equal(p.value,m.value);
+assert.equal(p.value,10045);
+const trend=[3000,3100,3200,3300,3400,3500,3600];
+assert.ok(replay(trend,{rebalance:true}).trades>0);
+const noFees=replay(flat,{feeBps:0});
+assert.ok(Math.abs(noFees.value-10000)<1e-8);
+console.log('PASS replay model: identical flat-market outcomes, explicit fee accounting, no-fee capital conservation, and managed rebalances.');

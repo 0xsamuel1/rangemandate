@@ -1,0 +1,11 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import solc from 'solc';
+const sources = Object.fromEntries(fs.readdirSync('contracts/src').filter(x => x.endsWith('.sol')).map(x => [`contracts/src/${x}`, {content: fs.readFileSync(`contracts/src/${x}`, 'utf8')}]));
+sources['contracts/test/IntegrationSupport.sol'] = {content:fs.readFileSync('contracts/test/IntegrationSupport.sol','utf8')};
+const output = JSON.parse(solc.compile(JSON.stringify({language:'Solidity',sources,settings:{optimizer:{enabled:true,runs:200},evmVersion:'cancun',outputSelection:{'*':{'*':['abi','evm.bytecode.object']}}}}), {import(file) {try{return {contents:fs.readFileSync(file.startsWith('solmate/') ? path.join('node_modules/@uniswap/v4-core/lib',file) : path.join('node_modules',file),'utf8')}}catch{return {error:`Missing import ${file}`}}}}));
+for (const error of output.errors ?? []) console.log(error.formattedMessage);
+if ((output.errors ?? []).some(x => x.severity === 'error')) process.exit(1);
+fs.mkdirSync('artifacts',{recursive:true});
+fs.writeFileSync('artifacts/contracts.json',JSON.stringify(output.contracts,null,2));
+console.log('Compiled RangeMandate contracts successfully.');

@@ -1,0 +1,17 @@
+import {JSDOM} from 'jsdom';
+import fs from 'node:fs';
+import {build} from 'esbuild';
+import assert from 'node:assert/strict';
+const dom=new JSDOM(fs.readFileSync('web/index.html','utf8'),{runScripts:'outside-only'});
+const bundled=await build({entryPoints:['web/app.js'],bundle:true,format:'iife',write:false});
+dom.window.eval(bundled.outputFiles[0].text);
+const doc=dom.window.document, click=id=>doc.getElementById(id).click();
+click('rebalance');assert.match(doc.getElementById('message').textContent,/accepted/);
+click('rebalance');assert.match(doc.getElementById('message').textContent,/Rejected/);
+click('advance');doc.getElementById('lower').value='-60';doc.getElementById('upper').value='60';click('rebalance');assert.match(doc.getElementById('message').textContent,/Rejected/);
+click('depositorTab');click('withdraw');assert.equal(doc.getElementById('balance').textContent,'$0.00');assert.equal(doc.getElementById('status').textContent,'Idle');
+click('deposit');assert.equal(doc.getElementById('balance').textContent,'$1,000.00');
+click('reset');assert.equal(doc.getElementById('status').textContent,'In range');
+doc.querySelector('[data-move="300"]').click();assert.equal(doc.getElementById('status').textContent,'Out of range');
+console.log('Passed dashboard flow checks: accepted/rejected rebalance, cooldown, width, withdrawal, funding, reset and price movement.');
+dom.window.close();

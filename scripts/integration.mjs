@@ -1,0 +1,55 @@
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import {JsonRpcProvider, ContractFactory, Contract, AbiCoder, concat, keccak256, getCreate2Address, zeroPadValue,toBeHex,parseEther,MaxUint256} from 'ethers';
+const anvil=process.env.RPC_URL?null:spawn('node_modules/@foundry-rs/anvil-linux-amd64/bin/anvil',['--port','8545','--silent'],{stdio:'ignore'});
+if(anvil){await new Promise(resolve=>setTimeout(resolve,1500));process.on('exit',()=>anvil.kill());}
+const provider=new JsonRpcProvider(process.env.RPC_URL??'http://127.0.0.1:8545',undefined,{cacheTimeout:-1});
+const owner=await provider.getSigner(0),curator=await provider.getSigner(1),outsider=await provider.getSigner(2);
+const compiled=JSON.parse(fs.readFileSync('artifacts/contracts.json'));
+const artifact=(file,name)=>compiled[file][name];
+async function deploy(file,name,args=[]){const a=artifact(file,name);const c=await new ContractFactory(a.abi,a.evm.bytecode.object,owner).deploy(...args);await c.waitForDeployment();return c;}
+const manager=await deploy('@uniswap/v4-core/src/PoolManager.sol','PoolManager',[await owner.getAddress()]);
+const ta=await deploy('contracts/test/IntegrationSupport.sol','DemoToken',['DEMO-A']);
+const tb=await deploy('contracts/test/IntegrationSupport.sol','DemoToken',['DEMO-B']);
+const tokens=[ta,tb].sort((a,b)=>a.target.toLowerCase().localeCompare(b.target.toLowerCase()));
+const factory=await deploy('contracts/src/MandateFactory.sol','MandateFactory');
+const hookArtifact=artifact('contracts/src/RangeMandateHook.sol','RangeMandateHook');
+const init=concat(['0x'+hookArtifact.evm.bytecode.object,AbiCoder.defaultAbiCoder().encode(['address','int24','int24','int24'],[manager.target,-900,900,240])]);
+let salt,hookAddress;
+for(let i=0;;i++){salt=zeroPadValue(toBeHex(i),32);hookAddress=getCreate2Address(factory.target,salt,keccak256(init));if((BigInt(hookAddress)&0x3fffn)===0x800n)break;}
+const config=[manager.target,tokens[0].target,tokens[1].target,await curator.getAddress(),-900,900,240,60,3000,60,2n**96n];
+const receipt=await(await factory.create(salt,config,{gasLimit:12000000})).wait();
+const event=receipt.logs.map(log=>{try{return factory.interface.parseLog(log)}catch{return null}}).find(log=>log?.name==='VaultCreated');
+const vault=new Contract(event.args.vault,artifact('contracts/src/MandateVault.sol','MandateVault').abi,owner);
+assert.equal(event.args.hook,hookAddress);
+for(const token of tokens)await(await token.approve(vault.target,MaxUint256)).wait();
+await(await vault.fund(parseEther('100'),parseEther('100'))).wait();
+const deadline=()=>Math.floor(Date.now()/1000)+86400;
+const rebalance=(lo,hi,amount=parseEther('1000'),max=MaxUint256)=>vault.connect(curator).rebalance(lo,hi,amount,max,max,deadline());
+await(await rebalance(-300,300)).wait();
+assert.equal(await vault.liquidity(),parseEther('1000'));
+await assert.rejects(vault.connect(outsider).rebalance.staticCall(-300,300,1,1,1,deadline()));
+await assert.rejects(rebalance(0,600));
+await provider.send('evm_increaseTime',[61]);await provider.send('evm_mine',[]);
+await assert.rejects(rebalance(-60,60));
+assert.equal(await vault.lowerTick(),-300n);
+await assert.rejects(rebalance(-960,300));
+const balancesBefore=await Promise.all(tokens.map(token=>token.balanceOf(vault.target)));
+await assert.rejects(async()=>{const tx=await vault.connect(curator).rebalance(-300,300,parseEther('1000000'),0,0,deadline(),{gasLimit:3000000});await tx.wait();});
+assert.deepEqual(await Promise.all(tokens.map(token=>token.balanceOf(vault.target))),balancesBefore);
+await assert.rejects(vault.connect(outsider).unlockCallback.staticCall('0x'));
+await assert.rejects(vault.connect(outsider).fund.staticCall(1,1));
+assert.equal(await vault.liquidity(),parseEther('1000'));
+await(await rebalance(0,600)).wait();
+assert.equal(await vault.lowerTick(),0n);
+await assert.rejects(vault.connect(curator).withdrawAll.staticCall());
+await(await vault.withdrawAll()).wait();
+assert.equal(await vault.liquidity(),0n);
+for(const token of tokens)assert.equal(await token.balanceOf(vault.target),0n);
+console.log('PASS real PoolManager: CREATE2 permissions, factory binding, ERC20 funding, initial liquidity, curator authorization, cooldown, width, bounds, settlement rollback, valid rebalance, withdrawal authorization, withdrawal during cooldown.');
+const deployment={chainId:31337,manager:manager.target,hook:hookAddress,vault:vault.target,factory:factory.target,token0:tokens[0].target,token1:tokens[1].target,depositor:await owner.getAddress(),curator:await curator.getAddress()};
+fs.writeFileSync('artifacts/local-deployment.json',JSON.stringify(deployment,null,2));
+
+await provider.destroy();
+anvil?.kill();
