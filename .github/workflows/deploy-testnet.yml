@@ -1,0 +1,21 @@
+name: Deploy Unichain Sepolia
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: deploy-unichain-sepolia
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci && npm run compile
+      - run: node scripts/deploy-testnet.mjs
+        env:
+          TESTNET_DEPLOYER_KEY: ${{ secrets.TESTNET_DEPLOYER_KEY }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unichain-sepolia-deployment
+          path: artifacts/unichain-sepolia.json
