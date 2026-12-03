@@ -11,7 +11,9 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:5173. The playground and replay comparison are simulations. The separate on-chain panel uses your injected wallet and a deployed vault address. It supports reads, exact token approvals, funding, curator rebalancing, and depositor withdrawal. Select the intended wallet network before loading a vault. Token amounts use on-chain decimals. Liquidity is entered in raw protocol units.
+Open http://localhost:5173 and select **Launch app**. The app loads the deployed example vault on Unichain Sepolia. Connect an injected wallet and select **Create my vault** to become depositor and curator of a new vault. The browser remembers the last vault it created.
+
+Use the **Faucet** route to claim testnet ETH and USDC through external providers and wrap some test ETH into WETH. In the app, fund the vault, set a range and maximum token spend, submit a rebalance, then withdraw. Token amounts are in display units and liquidity is entered in raw protocol units. The **Playground** route contains the simulation and replay.
 
 ## Verify the contracts
 
@@ -38,6 +40,18 @@ Checks cover hook range validation, immutable binding, access controls, cooldown
 The demo mandate allows ticks −900 to +900, a minimum width of 240, tick spacing 60 and a 60-second cooldown. Rebalance removal and addition share one PoolManager unlock. A failure rolls back both changes. The depositor can withdraw independently of curator cooldown. The curator has no asset transfer function.
 
 MandateFactory.create accepts a CREATE2 salt and Config. Mine the hook address from the factory address, RangeMandateHook creation code and constructor arguments. Its bottom 14 address bits must equal 0x0800. The factory checks that value, binds the new vault and initializes its dedicated pool atomically. Sort the two ERC20 addresses ascending. Native ETH is unsupported, use WETH. The deployment is permissionless and the caller becomes depositor.
+
+### Unichain Sepolia deployment
+
+The testnet script uses Unichain Sepolia (chain ID 1301), its official v4 PoolManager, WETH and Circle USDC test token. The initialized pool is a 0.30% fee pool with tick spacing 60 and a starting price of 1:1 in raw token units; this is a mechanics demo, not a market-priced WETH/USDC pool. The deployed hook and vault are dedicated to this pool.
+
+1. Install dependencies with `npm ci` and make sure `npm test` and `npm run test:integration` pass.
+2. Create a fresh testnet-only wallet. Keep its private key out of chat, source control, logs and screenshots. Add Unichain Sepolia ETH and test WETH plus Circle test USDC to it. Configure the key in your shell as `TESTNET_DEPLOYER_KEY` (or copy `.env.example` to `.env` and load it with your preferred environment loader; the scripts do not automatically read `.env`).
+3. Run `npm run deploy:testnet`. It compiles, checks chain ID and official contract code, deploys the factory, computes a CREATE2 salt with the required hook permission bits, creates the vault and writes `artifacts/unichain-sepolia.json`. This deploy call costs testnet ETH.
+4. Run `npm run verify:testnet` to read the report and confirm deployed code, roles, manager, tokens and pool configuration against chain state.
+5. To run an end-to-end token flow, set `RUN_TESTNET_SMOKE=1` and run `npm run deploy:testnet` with a wallet holding the configured smoke amounts. The script deploys a fresh test vault, approves and funds it, places liquidity, withdraws, and checks that vault liquidity and token balances are zero. It does not reuse an existing vault.
+
+The script accepts `UNICHAIN_SEPOLIA_RPC_URL` to override the public RPC and `SMOKE_AMOUNT0` / `SMOKE_AMOUNT1` to set smoke funding in token units. The public RPC may be rate limited. Do not use a mainnet key or assets.
 
 ## Replay assumptions
 

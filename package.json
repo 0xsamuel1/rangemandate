@@ -6,6 +6,8 @@
   "scripts": {
     "compile": "node scripts/compile.mjs",
     "test": "node scripts/test.mjs && node scripts/test-ui.mjs && node scripts/test-replay.mjs",
+    "deploy:testnet": "npm run compile && node scripts/deploy-testnet.mjs",
+    "verify:testnet": "node scripts/verify-testnet.mjs",
     "dev": "node scripts/build.mjs && node scripts/serve.mjs",
     "build": "node scripts/build.mjs",
     "test:integration": "npm run compile && node scripts/integration.mjs"
